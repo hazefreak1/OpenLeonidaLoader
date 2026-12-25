@@ -11,6 +11,10 @@
  * Game addresses are GTA VI PPSA38500 01.002.001 runtime addresses (eboot
  * vaddr + 0x400000, no ASLR).  The UI_* values are this menu's own fixed
  * state page inside the game process.
+ *
+ * Compatibility target: PPSA01547 01.003.001 (Americas build 930.087.019,
+ * build ID 41f5ceab).  This profile is documented but not address-compatible;
+ * using the current address table on it can crash or corrupt the process.
  */
 
 #include <stdint.h>

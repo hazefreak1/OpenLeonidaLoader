@@ -30,6 +30,7 @@ The menu (open/close with **L3 + Square**) has these pages: Debug, Teleport, Pla
 
 - PS5 with a homebrew ELF loader, and **ps5debug(-NG) running on port 744**: the loader uses it to write into the game. It does not use ptrace.
 - GTA VI **PPSA38500 01.002.001**. Every game address is for this version only; other versions will crash.
+- Compatibility data is also recorded for **PPSA01547 01.003.001** (Americas build `930.087.019`, build ID `41f5ceab`). This is an unverified compatibility target, not a supported build: loading the current address map on this title can crash or corrupt the process until every address is ported and tested.
 - Send `LeonidaLoader/LeonidaLoader.elf` after the game has loaded into the world. The loader refuses a second install ("menu already loaded"), so restart the game before reloading it.
 
 ## Layout
@@ -73,9 +74,9 @@ brew install llvm@22 lld@22            # the original's toolchain (.comment: Hom
 make -C LeonidaMenu                    # or LeonidaMenu/check.sh: full build + undefined-symbol/reloc report
 python3 tools/gen_tables.py --verify   # const tables vs the original: byte + relocation identical, translations checked
 
-# loader: needs ps5-payload-sdk, and an llvm-config whose --bindir has clang and ld.lld
-# (llvm@22 + lld@22 symlinked into one dir)
-make -C LeonidaLoader PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk LLVM_CONFIG=/path/to/llvm-config
+# PS5 loader: ps5-payload-sdk v0.50 and LLVM 22 (clang + lld)
+make -C LeonidaLoader PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk LLVM_CONFIG=/usr/bin/llvm-config-22
+# output: LeonidaLoader/LeonidaLoader.elf, with the rebuilt menu embedded
 # embeds ../LeonidaMenu/LeonidaMenu.elf; MENU_ELF=../raw/LeonidaMenu.elf embeds the original menu instead
 ```
 

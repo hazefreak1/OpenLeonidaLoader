@@ -71,6 +71,18 @@ struct cmd_proc_alloc_hinted_packet {
 	uint32_t length;
 } __attribute__((packed));
 
+/* Game title/build profiles.
+ * PPSA38500 / 01.002.001 is the tested profile below.
+ * PPSA01547 / 01.003.001 (Americas build 930.087.019, build ID 41f5ceab)
+ * is recorded for compatibility work but is not address-compatible yet.
+ */
+#define GAME_TITLE_ID "PPSA38500"
+#define GAME_TITLE_VERSION "01.002.001"
+#define GAME_ADDITIONAL_TITLE_ID "PPSA01547"
+#define GAME_ADDITIONAL_TITLE_VERSION "01.003.001"
+#define GAME_ADDITIONAL_BUILD "930.087.019"
+#define GAME_ADDITIONAL_BUILD_ID "41f5ceab"
+
 /* Game (PPSA38500 01.002.001) runtime addresses */
 #define GAME_IMAGE_BASE 0x400000ul
 #define GAME_PAD_CALLBACK_SLOT 0xa7ea780ul  /* fn ptr called with the pad state; replaced by pad_hook */
