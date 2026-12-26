@@ -150,6 +150,12 @@ static bool recv_status_ok(void)
 	return recv_all(&status, sizeof(status)) && status == CMD_SUCCESS;
 }
 
+static bool dbg_read_checked(int pid, uint64_t addr, void *buf, int len)
+{
+	struct cmd_proc_rw_packet rp = {pid, addr, len};
+	return send_cmd(CMD_PROC_READ, &rp, sizeof(rp)) && recv_status_ok() && recv_all(buf, len);
+}
+
 // 0x9bc0
 static int dbg_status(void)
 {
@@ -159,10 +165,45 @@ static int dbg_status(void)
 // 0x9a80
 static void dbg_read(int pid, uint64_t addr, void *buf, int len)
 {
-	struct cmd_proc_rw_packet rp = {pid, addr, len};
-	if (!send_cmd(CMD_PROC_READ, &rp, sizeof(rp))) return;
-	if (!recv_status_ok()) return;
-	recv_all(buf, len);
+	(void)dbg_read_checked(pid, addr, buf, len);
+}
+
+struct game_build_signature {
+	uint64_t rva;
+	uint8_t bytes[16];
+};
+
+static int matches_game_build(int pid, const struct game_build_signature *windows, size_t count)
+{
+	uint8_t actual[16];
+	for (size_t i = 0; i < count; ++i) {
+		if (!dbg_read_checked(pid, GAME_IMAGE_BASE + windows[i].rva, actual, sizeof(actual))) return -1;
+		if (memcmp(actual, windows[i].bytes, sizeof(actual))) return 0;
+	}
+	return 1;
+}
+
+/* The windows are build fingerprints from lowbit/leonida-enhanced-edition's
+ * 01.002.001 and 01.003.001 build.h files (commit f4df1c1). Addresses are RVAs.
+ * Only PPSA38500 01.002.001 is supported by this loader; the target build is
+ * identified explicitly so its addresses can never fall through to that map.
+ */
+static int identify_game_build(int pid)
+{
+	static const struct game_build_signature supported[] = {
+		{0x43667b8, {0xe8, 0x43, 0xfd, 0xbf, 0x04, 0xe8, 0x4e, 0x98, 0xc9, 0xfb, 0x44, 0x89, 0xf7, 0x4c, 0x89, 0xfe}},
+		{0x151af42, {0x80, 0x3d, 0xb7, 0xe7, 0x27, 0x0d, 0x00, 0x75, 0x16, 0x80, 0x3d, 0x60, 0xd7, 0x23, 0x0d, 0x00}},
+		{0x5e2983a, {0x48, 0x8b, 0x05, 0xff, 0x5a, 0x4f, 0x06, 0x48, 0x85, 0xc0, 0x74, 0x4e, 0x4c, 0x8b, 0xa8, 0x40}},
+	};
+	static const struct game_build_signature unsupported[] = {
+		{0x421af88, {0xe8, 0x53, 0xb5, 0xca, 0x04, 0xe8, 0x7e, 0x50, 0xde, 0xfb, 0x44, 0x89, 0xf7, 0x4c, 0x89, 0xfe}},
+		{0x14ca532, {0x80, 0x3d, 0xe7, 0xb8, 0x1e, 0x0d, 0x00, 0x75, 0x16, 0x80, 0x3d, 0x70, 0xa8, 0x1a, 0x0d, 0x00}},
+		{0x5d32e7a, {0x48, 0x8b, 0x05, 0xaf, 0xfc, 0x54, 0x06, 0x48, 0x85, 0xc0, 0x0f, 0x84, 0x35, 0x0a, 0x00, 0x00}},
+	};
+	int result = matches_game_build(pid, supported, sizeof(supported) / sizeof(supported[0]));
+	if (result) return result;
+	result = matches_game_build(pid, unsupported, sizeof(unsupported) / sizeof(unsupported[0]));
+	return result < 0 ? -1 : result ? 2 : 0;
 }
 
 // 0x9630
@@ -333,6 +374,24 @@ int main(void)
 		return 2;
 	}
 	snprintf(msg, sizeof(msg), "pid %d, ps5debug ok", PID);
+	LOG(msg);
+
+	int game_build = identify_game_build(PID);
+	if (game_build < 0) {
+		LOG("could not verify game build - no memory was modified");
+		return 6;
+	}
+	if (game_build == 2) {
+		snprintf(msg, sizeof(msg), "%s %s detected (build %s); this build is not ported - no memory was modified",
+		         GAME_ADDITIONAL_TITLE_ID, GAME_ADDITIONAL_TITLE_VERSION, GAME_ADDITIONAL_BUILD);
+		LOG(msg);
+		return 7;
+	}
+	if (!game_build) {
+		LOG("unsupported or modified game build - no memory was modified");
+		return 8;
+	}
+	snprintf(msg, sizeof(msg), "%s %s detected; using the supported address map", GAME_TITLE_ID, GAME_TITLE_VERSION);
 	LOG(msg);
 
 	if (rd64(CTRL_ADDR) == CTRL_MAGIC) {

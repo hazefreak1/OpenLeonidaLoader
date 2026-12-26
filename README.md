@@ -29,8 +29,8 @@ The menu (open/close with **L3 + Square**) has these pages: Debug, Teleport, Pla
 ## Requirements
 
 - PS5 with a homebrew ELF loader, and **ps5debug(-NG) running on port 744**: the loader uses it to write into the game. It does not use ptrace.
-- GTA VI **PPSA38500 01.002.001**. Every game address is for this version only; other versions will crash.
-- Compatibility data is also recorded for **PPSA01547 01.003.001** (Americas build `930.087.019`, build ID `41f5ceab`). This is an unverified compatibility target, not a supported build: loading the current address map on this title can crash or corrupt the process until every address is ported and tested.
+- Supported: GTA VI **PPSA38500 01.002.001**. The loader verifies three exact executable signatures before installing and exits without modifying game memory for unknown or modified builds.
+- **PPSA01547 01.003.001** (Americas build `930.087.019`, build ID `41f5ceab`) is recognized but not supported yet. Its menu and native address tables still need a complete port and console testing.
 - Send `LeonidaLoader/LeonidaLoader.elf` after the game has loaded into the world. The loader refuses a second install ("menu already loaded"), so restart the game before reloading it.
 
 ## Layout
