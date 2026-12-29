@@ -6,7 +6,11 @@
 #include <stddef.h>
 
 /* GTA VI PPSA38500 01.002.001 direct-handler ABI. Arguments are 64-bit
- * slots, not source-level parameters: Entity values occupy two slots. */
+ * slots, not source-level parameters: Entity values occupy two slots.
+ * PPSA01547 01.003.001 (Americas 930.087.019 / 41f5ceab) is recorded as
+ * an unverified compatibility target; native handler addresses below the
+ * offsets table must not be assumed to match that build.
+ */
 typedef struct NativeCtx {
 	const uint64_t* args;     /* 0x00 */
 	void* result;             /* 0x08 */

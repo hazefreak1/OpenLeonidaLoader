@@ -13,6 +13,8 @@
  */
 #include <ps5/kernel.h>
 
+#include <pthread.h>
+#include <errno.h>
 #include <elf.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -23,6 +25,7 @@
 #include <sys/sysctl.h>
 #include <sys/types.h>
 #include <sys/user.h>
+#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <unistd.h>
 
@@ -71,6 +74,18 @@ struct cmd_proc_alloc_hinted_packet {
 	uint32_t length;
 } __attribute__((packed));
 
+/* Game title/build profiles.
+ * PPSA38500 / 01.002.001 is the tested profile below.
+ * PPSA01547 / 01.003.001 (Americas build 930.087.019, build ID 41f5ceab)
+ * is recorded for compatibility work but is not address-compatible yet.
+ */
+#define GAME_TITLE_ID "PPSA38500"
+#define GAME_TITLE_VERSION "01.002.001"
+#define GAME_ADDITIONAL_TITLE_ID "PPSA01547"
+#define GAME_ADDITIONAL_TITLE_VERSION "01.003.001"
+#define GAME_ADDITIONAL_BUILD "930.087.019"
+#define GAME_ADDITIONAL_BUILD_ID "41f5ceab"
+
 /* Game (PPSA38500 01.002.001) runtime addresses */
 #define GAME_IMAGE_BASE 0x400000ul
 #define GAME_PAD_CALLBACK_SLOT 0xa7ea780ul  /* fn ptr called with the pad state; replaced by pad_hook */
@@ -91,6 +106,56 @@ extern const uint8_t menu_elf_end[];
 
 static int PID = -1;
 static int g_sock = -1;
+static int g_lobby_relay_sock = -1;
+
+#define NET_LOBBY_PORT 30181
+#define NET_LOBBY_MAGIC UINT64_C(0x45424F52504F5544) /* "DUOB..." */
+
+struct lobby_net_block {
+	uint64_t magic;
+	uintptr_t socket_fn;
+	uintptr_t sendto_fn;
+	uintptr_t recvfrom_fn;
+};
+
+static void* lobby_relay_thread(void* unused)
+{
+	(void)unused;
+	g_lobby_relay_sock = socket(AF_INET, SOCK_DGRAM, 0);
+	if (g_lobby_relay_sock < 0) return NULL;
+
+	struct sockaddr_in listen_addr = {0};
+	listen_addr.sin_family = AF_INET;
+	listen_addr.sin_port = htons(NET_LOBBY_PORT);
+	listen_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+	if (bind(g_lobby_relay_sock, (struct sockaddr*)&listen_addr, sizeof(listen_addr)) != 0) return NULL;
+
+	struct sockaddr_in bridge = {0};
+	bool bridge_known = false;
+	uint8_t packet[256];
+	for (;;) {
+		struct sockaddr_in from = {0};
+		socklen_t from_len = sizeof(from);
+		ssize_t length = recvfrom(g_lobby_relay_sock, packet, sizeof(packet), 0,
+		                          (struct sockaddr*)&from, &from_len);
+		if (length <= 0) continue;
+
+		if (from.sin_addr.s_addr == htonl(INADDR_LOOPBACK)) {
+			if (bridge_known)
+				(void)sendto(g_lobby_relay_sock, packet, (size_t)length, 0,
+				             (struct sockaddr*)&bridge, sizeof(bridge));
+		} else {
+			bridge = from;
+			bridge_known = true;
+			struct sockaddr_in game_addr = {0};
+			game_addr.sin_family = AF_INET;
+			game_addr.sin_port = htons(NET_LOBBY_PORT);
+			game_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			(void)sendto(g_lobby_relay_sock, packet, (size_t)length, 0,
+			             (struct sockaddr*)&game_addr, sizeof(game_addr));
+		}
+	}
+}
 
 // 0x9370
 static void LOG(const char *msg)
@@ -138,6 +203,12 @@ static bool recv_status_ok(void)
 	return recv_all(&status, sizeof(status)) && status == CMD_SUCCESS;
 }
 
+static bool dbg_read_checked(int pid, uint64_t addr, void *buf, int len)
+{
+	struct cmd_proc_rw_packet rp = {pid, addr, len};
+	return send_cmd(CMD_PROC_READ, &rp, sizeof(rp)) && recv_status_ok() && recv_all(buf, len);
+}
+
 // 0x9bc0
 static int dbg_status(void)
 {
@@ -147,10 +218,45 @@ static int dbg_status(void)
 // 0x9a80
 static void dbg_read(int pid, uint64_t addr, void *buf, int len)
 {
-	struct cmd_proc_rw_packet rp = {pid, addr, len};
-	if (!send_cmd(CMD_PROC_READ, &rp, sizeof(rp))) return;
-	if (!recv_status_ok()) return;
-	recv_all(buf, len);
+	(void)dbg_read_checked(pid, addr, buf, len);
+}
+
+struct game_build_signature {
+	uint64_t rva;
+	uint8_t bytes[16];
+};
+
+static int matches_game_build(int pid, const struct game_build_signature *windows, size_t count)
+{
+	uint8_t actual[16];
+	for (size_t i = 0; i < count; ++i) {
+		if (!dbg_read_checked(pid, GAME_IMAGE_BASE + windows[i].rva, actual, sizeof(actual))) return -1;
+		if (memcmp(actual, windows[i].bytes, sizeof(actual))) return 0;
+	}
+	return 1;
+}
+
+/* The windows are build fingerprints from lowbit/leonida-enhanced-edition's
+ * 01.002.001 and 01.003.001 build.h files (commit f4df1c1). Addresses are RVAs.
+ * Only PPSA38500 01.002.001 is supported by this loader; the target build is
+ * identified explicitly so its addresses can never fall through to that map.
+ */
+static int identify_game_build(int pid)
+{
+	static const struct game_build_signature supported[] = {
+		{0x43667b8, {0xe8, 0x43, 0xfd, 0xbf, 0x04, 0xe8, 0x4e, 0x98, 0xc9, 0xfb, 0x44, 0x89, 0xf7, 0x4c, 0x89, 0xfe}},
+		{0x151af42, {0x80, 0x3d, 0xb7, 0xe7, 0x27, 0x0d, 0x00, 0x75, 0x16, 0x80, 0x3d, 0x60, 0xd7, 0x23, 0x0d, 0x00}},
+		{0x5e2983a, {0x48, 0x8b, 0x05, 0xff, 0x5a, 0x4f, 0x06, 0x48, 0x85, 0xc0, 0x74, 0x4e, 0x4c, 0x8b, 0xa8, 0x40}},
+	};
+	static const struct game_build_signature unsupported[] = {
+		{0x421af88, {0xe8, 0x53, 0xb5, 0xca, 0x04, 0xe8, 0x7e, 0x50, 0xde, 0xfb, 0x44, 0x89, 0xf7, 0x4c, 0x89, 0xfe}},
+		{0x14ca532, {0x80, 0x3d, 0xe7, 0xb8, 0x1e, 0x0d, 0x00, 0x75, 0x16, 0x80, 0x3d, 0x70, 0xa8, 0x1a, 0x0d, 0x00}},
+		{0x5d32e7a, {0x48, 0x8b, 0x05, 0xaf, 0xfc, 0x54, 0x06, 0x48, 0x85, 0xc0, 0x0f, 0x84, 0x35, 0x0a, 0x00, 0x00}},
+	};
+	int result = matches_game_build(pid, supported, sizeof(supported) / sizeof(supported[0]));
+	if (result) return result;
+	result = matches_game_build(pid, unsupported, sizeof(unsupported) / sizeof(unsupported[0]));
+	return result < 0 ? -1 : result ? 2 : 0;
 }
 
 // 0x9630
@@ -321,6 +427,43 @@ int main(void)
 		return 2;
 	}
 	snprintf(msg, sizeof(msg), "pid %d, ps5debug ok", PID);
+	LOG(msg);
+
+	int game_build = identify_game_build(PID);
+	if (game_build < 0) {
+		LOG("could not verify game build - no memory was modified");
+		return 6;
+	}
+	if (game_build == 2) {
+		snprintf(msg, sizeof(msg), "%s %s detected (build %s); this build is not ported - no memory was modified",
+		         GAME_ADDITIONAL_TITLE_ID, GAME_ADDITIONAL_TITLE_VERSION, GAME_ADDITIONAL_BUILD);
+		LOG(msg);
+		return 7;
+	}
+	if (!game_build) {
+		LOG("unsupported or modified game build - no memory was modified");
+		return 8;
+	}
+	snprintf(msg, sizeof(msg), "%s %s detected; using the supported address map", GAME_TITLE_ID, GAME_TITLE_VERSION);
+	LOG(msg);
+
+	pthread_t lobby_thread;
+	int lobby_thread_result = pthread_create(&lobby_thread, NULL, lobby_relay_thread, NULL);
+	if (lobby_thread_result == 0)
+		pthread_detach(lobby_thread);
+
+	struct lobby_net_block lobby = {0};
+	uint32_t hnet = 0;
+	if (!kernel_dynlib_handle(PID, "libSceNet.sprx", &hnet)) {
+		lobby.socket_fn = (uintptr_t)kernel_dynlib_dlsym(PID, hnet, "sceNetSocket");
+		lobby.sendto_fn = (uintptr_t)kernel_dynlib_dlsym(PID, hnet, "sceNetSendto");
+		lobby.recvfrom_fn = (uintptr_t)kernel_dynlib_dlsym(PID, hnet, "sceNetRecvfrom");
+	}
+	lobby.magic = NET_LOBBY_MAGIC;
+	dbg_write(PID, CTRL_ADDR + 0x3800, &lobby, sizeof(lobby));
+	snprintf(msg, sizeof(msg), "lobby relay thread=%d socket=0x%lx sendto=0x%lx recvfrom=0x%lx",
+	         lobby_thread_result, (unsigned long)lobby.socket_fn,
+	         (unsigned long)lobby.sendto_fn, (unsigned long)lobby.recvfrom_fn);
 	LOG(msg);
 
 	if (rd64(CTRL_ADDR) == CTRL_MAGIC) {

@@ -253,8 +253,10 @@ const MenuItem kTime[15] __attribute__((section(".table.kTime"), used)) = {
     {0, 0, 22, 0, 23, "\116\151\147\150\164\040\062\062\072\060\060", 0, 0, 0, 0, 0, 0, 0},
 };
 
-const MenuItem kMisc[1] __attribute__((section(".table.kMisc"), used)) = {
+const MenuItem kMisc[3] __attribute__((section(".table.kMisc"), used)) = {
     {1, 34, 0, 0, 0, "\120\157\163\164\040\105\146\146\145\143\164\163\040\103\141\155\145\162\141\040\115\145\156\165", 0, 0, 0, 0, 0, 0, 0},
+    {2, 0, 0, 0, 0, "\117\156\154\151\156\145\040\102\162\151\144\147\145", (int32_t *)&g_lobbyEnabled, 0, 0, 0, 0, 0, 0},
+    {5, 0, 0, 0, 0, "\114\157\142\142\171\040\123\164\141\164\165\163", 0, 0, 0, 0, 0, 0, (const char *)&g_lobbyStatus},
 };
 
 const MenuItem kPostFx[9] __attribute__((section(".table.kPostFx"), used)) = {
@@ -338,7 +340,7 @@ const MenuPage kPages[45] __attribute__((section(".table.kPages"), used)) = {
     { kWeatherPage, 19u },
     { 0, 0u },
     { kTime, 15u },
-    { kMisc, 1u },
+    { kMisc, 3u },
     { kPostFx, 9u },
     { 0, 0u },
     { kWater, 3u },

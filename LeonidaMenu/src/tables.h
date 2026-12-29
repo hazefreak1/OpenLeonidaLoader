@@ -110,7 +110,7 @@ extern const MenuItem kEsp[19];
 extern const MenuItem kWorld[3];
 extern const MenuItem kWeatherPage[19];
 extern const MenuItem kTime[15];
-extern const MenuItem kMisc[1];
+extern const MenuItem kMisc[3];
 extern const MenuItem kPostFx[9];
 extern const MenuItem kWater[3];
 extern const MenuItem kVehicle[11];

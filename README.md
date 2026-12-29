@@ -25,11 +25,13 @@ The menu (open/close with **L3 + Square**) has these pages: Debug, Teleport, Pla
   - **Lens & screen** (Misc → Post Effects): No vignette, No dark edges, No depth of field, No lens flare.
 - **English text**: the original menu shipped with about 790 Polish strings (model/place/secret categories, suffixes and secret descriptions). They are translated in `tools/translations_en.tsv`; the generator rebuilds the text tables from it.
 - **Fixes over the first reconstruction**: Model Changer categories and model swap, and a crash in the UI value slots. Details in `LeonidaMenu/notes/fix_model_change.md`.
+- **Online Bridge**: Misc menu switch for a local SXB1 bridge on UDP `30181`. It sends the bridge HELLO packet and displays connection/player status; it does not join or create a Rockstar lobby by itself.
 
 ## Requirements
 
 - PS5 with a homebrew ELF loader, and **ps5debug(-NG) running on port 744**: the loader uses it to write into the game. It does not use ptrace.
-- GTA VI **PPSA38500 01.002.001**. Every game address is for this version only; other versions will crash.
+- Supported: GTA VI **PPSA38500 01.002.001**. The loader verifies three exact executable signatures before installing and exits without modifying game memory for unknown or modified builds.
+- **PPSA01547 01.003.001** (Americas build `930.087.019`, build ID `41f5ceab`) is recognized but not supported yet. Its menu and native address tables still need a complete port and console testing.
 - Send `LeonidaLoader/LeonidaLoader.elf` after the game has loaded into the world. The loader refuses a second install ("menu already loaded"), so restart the game before reloading it.
 
 ## Layout
@@ -73,9 +75,9 @@ brew install llvm@22 lld@22            # the original's toolchain (.comment: Hom
 make -C LeonidaMenu                    # or LeonidaMenu/check.sh: full build + undefined-symbol/reloc report
 python3 tools/gen_tables.py --verify   # const tables vs the original: byte + relocation identical, translations checked
 
-# loader: needs ps5-payload-sdk, and an llvm-config whose --bindir has clang and ld.lld
-# (llvm@22 + lld@22 symlinked into one dir)
-make -C LeonidaLoader PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk LLVM_CONFIG=/path/to/llvm-config
+# PS5 loader: ps5-payload-sdk v0.50 and LLVM 22 (clang + lld)
+make -C LeonidaLoader PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk LLVM_CONFIG=/usr/bin/llvm-config-22
+# output: LeonidaLoader/LeonidaLoader.elf, with the rebuilt menu embedded
 # embeds ../LeonidaMenu/LeonidaMenu.elf; MENU_ELF=../raw/LeonidaMenu.elf embeds the original menu instead
 ```
 
