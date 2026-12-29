@@ -25,6 +25,7 @@ The menu (open/close with **L3 + Square**) has these pages: Debug, Teleport, Pla
   - **Lens & screen** (Misc → Post Effects): No vignette, No dark edges, No depth of field, No lens flare.
 - **English text**: the original menu shipped with about 790 Polish strings (model/place/secret categories, suffixes and secret descriptions). They are translated in `tools/translations_en.tsv`; the generator rebuilds the text tables from it.
 - **Fixes over the first reconstruction**: Model Changer categories and model swap, and a crash in the UI value slots. Details in `LeonidaMenu/notes/fix_model_change.md`.
+- **Online Bridge**: Misc menu switch for a local SXB1 bridge on UDP `30181`. It sends the bridge HELLO packet and displays connection/player status; it does not join or create a Rockstar lobby by itself.
 
 ## Requirements
 

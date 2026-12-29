@@ -278,6 +278,11 @@ extern int32_t g_stackPage[8];
 extern int32_t g_stackSel[8];
 extern int32_t g_navHeld;
 extern int32_t g_navFrames;
+extern int32_t g_lobbyEnabled;
+extern int32_t g_lobbyLinked;
+extern int32_t g_lobbyPlayers;
+extern int32_t g_lobbyMyId;
+extern char g_lobbyStatus[64];
 extern int32_t g_lrHeld;
 extern int32_t g_lrFrames;
 

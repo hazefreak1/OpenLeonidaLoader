@@ -6,6 +6,7 @@
 #include "teleport.h"
 #include "visual.h"
 #include "offsets.h"
+#include "net_lobby.h"
 
 // Inlined into script_hook at every tick site that queues a raw sound hash
 // (0xe1d, 0x174d, 0x1b03, 0x1ca1, 0x2365, 0x345f, 0x421b). runtime.c keeps the
@@ -236,6 +237,7 @@ void script_hook(void)
 	esp_tick();
 	noclothing_tick();
 	visual_tick();
+	net_lobby_tick((uint32_t)g_frame);
 
 	if (g_args->probe_trigger == 1) run_probe(g_args);
 	if (g_reqUi) {

@@ -13,6 +13,8 @@
  */
 #include <ps5/kernel.h>
 
+#include <pthread.h>
+#include <errno.h>
 #include <elf.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -23,6 +25,7 @@
 #include <sys/sysctl.h>
 #include <sys/types.h>
 #include <sys/user.h>
+#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <unistd.h>
 
@@ -103,6 +106,56 @@ extern const uint8_t menu_elf_end[];
 
 static int PID = -1;
 static int g_sock = -1;
+static int g_lobby_relay_sock = -1;
+
+#define NET_LOBBY_PORT 30181
+#define NET_LOBBY_MAGIC UINT64_C(0x45424F52504F5544) /* "DUOB..." */
+
+struct lobby_net_block {
+	uint64_t magic;
+	uintptr_t socket_fn;
+	uintptr_t sendto_fn;
+	uintptr_t recvfrom_fn;
+};
+
+static void* lobby_relay_thread(void* unused)
+{
+	(void)unused;
+	g_lobby_relay_sock = socket(AF_INET, SOCK_DGRAM, 0);
+	if (g_lobby_relay_sock < 0) return NULL;
+
+	struct sockaddr_in listen_addr = {0};
+	listen_addr.sin_family = AF_INET;
+	listen_addr.sin_port = htons(NET_LOBBY_PORT);
+	listen_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+	if (bind(g_lobby_relay_sock, (struct sockaddr*)&listen_addr, sizeof(listen_addr)) != 0) return NULL;
+
+	struct sockaddr_in bridge = {0};
+	bool bridge_known = false;
+	uint8_t packet[256];
+	for (;;) {
+		struct sockaddr_in from = {0};
+		socklen_t from_len = sizeof(from);
+		ssize_t length = recvfrom(g_lobby_relay_sock, packet, sizeof(packet), 0,
+		                          (struct sockaddr*)&from, &from_len);
+		if (length <= 0) continue;
+
+		if (from.sin_addr.s_addr == htonl(INADDR_LOOPBACK)) {
+			if (bridge_known)
+				(void)sendto(g_lobby_relay_sock, packet, (size_t)length, 0,
+				             (struct sockaddr*)&bridge, sizeof(bridge));
+		} else {
+			bridge = from;
+			bridge_known = true;
+			struct sockaddr_in game_addr = {0};
+			game_addr.sin_family = AF_INET;
+			game_addr.sin_port = htons(NET_LOBBY_PORT);
+			game_addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+			(void)sendto(g_lobby_relay_sock, packet, (size_t)length, 0,
+			             (struct sockaddr*)&game_addr, sizeof(game_addr));
+		}
+	}
+}
 
 // 0x9370
 static void LOG(const char *msg)
@@ -392,6 +445,25 @@ int main(void)
 		return 8;
 	}
 	snprintf(msg, sizeof(msg), "%s %s detected; using the supported address map", GAME_TITLE_ID, GAME_TITLE_VERSION);
+	LOG(msg);
+
+	pthread_t lobby_thread;
+	int lobby_thread_result = pthread_create(&lobby_thread, NULL, lobby_relay_thread, NULL);
+	if (lobby_thread_result == 0)
+		pthread_detach(lobby_thread);
+
+	struct lobby_net_block lobby = {0};
+	uint32_t hnet = 0;
+	if (!kernel_dynlib_handle(PID, "libSceNet.sprx", &hnet)) {
+		lobby.socket_fn = (uintptr_t)kernel_dynlib_dlsym(PID, hnet, "sceNetSocket");
+		lobby.sendto_fn = (uintptr_t)kernel_dynlib_dlsym(PID, hnet, "sceNetSendto");
+		lobby.recvfrom_fn = (uintptr_t)kernel_dynlib_dlsym(PID, hnet, "sceNetRecvfrom");
+	}
+	lobby.magic = NET_LOBBY_MAGIC;
+	dbg_write(PID, CTRL_ADDR + 0x3800, &lobby, sizeof(lobby));
+	snprintf(msg, sizeof(msg), "lobby relay thread=%d socket=0x%lx sendto=0x%lx recvfrom=0x%lx",
+	         lobby_thread_result, (unsigned long)lobby.socket_fn,
+	         (unsigned long)lobby.sendto_fn, (unsigned long)lobby.recvfrom_fn);
 	LOG(msg);
 
 	if (rd64(CTRL_ADDR) == CTRL_MAGIC) {
